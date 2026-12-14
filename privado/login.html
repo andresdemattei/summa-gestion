@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es-AR">
+  <meta charset="UTF-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Summa · Acceso interno</title
+  ><link rel="stylesheet" href="/style.css" />
+  <body
+    style="
+      padding: 0;
+      display: grid;
+      min-height: 100dvh;
+      place-items: center;
+      background: #14151a;
+    "
+  >
+    <main class="panel stack" style="width: min(410px, 90%); padding: 32px">
+      <img
+        alt="Summa"
+        src="/assets/logo.jpg"
+        style="border-radius: 50%; width: 55px"
+      />
+      <h1>Summa</h1>
+      <p>Acceso al panel interno de Junín</p>
+      <form method="post" action="/login">
+        <label
+          >Cuenta<select name="role">
+            <option value="administracion">Administración</option>
+            <option value="consulta">Solo consulta</option>
+          </select></label
+        ><label
+          >Contraseña<input
+            type="password"
+            name="password"
+            autocomplete="current-password"
+            required /></label
+        ><button class="btn">Ingresar</button>
+      </form>
+    </main>
+  </body>
+</html>
