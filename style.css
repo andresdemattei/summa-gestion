@@ -997,3 +997,31 @@ dialog button.person {
     width: 48px;
   }
 }
+@media (max-width: 530px) {
+  .panel .filter input {
+    max-width: 100%;
+  }
+  .panel .filter {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .filter input[type="date"],
+  .filter input[type="search"],
+  .filter input[type="month"] {
+    grid-column: span 2;
+    width: 100%;
+  }
+  .panel .filter select {
+    grid-column: span 2;
+  }
+  .heading > .row .btn {
+    font-size: 0.81rem;
+    padding: 11px;
+  }
+  .chart {
+    gap: 0;
+  }
+  .bar {
+    min-width: 0;
+  }
+}
