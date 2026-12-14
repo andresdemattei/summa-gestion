@@ -1,6 +1,9 @@
 # Summa · Gestión
 
-[Abrir la demo](https://summa-gestion.glassylamb256.chatgpt.site)
+[![Abrir demo de Summa](.github/abrir-demo.svg)](https://summa-gestion.glassylamb256.chatgpt.site/)
+
+[Ver en el navegador](https://summa-gestion.glassylamb256.chatgpt.site/) · Sin instalación ni inicio de sesión.
+
 Propuesta independiente de demostración para Junín, Buenos Aires. No es el sitio oficial. No procesa transacciones.
 
 ## Demo pública
