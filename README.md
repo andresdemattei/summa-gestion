@@ -1,8 +1,8 @@
 # Summa · Gestión
 
-[![Abrir demo de Summa](.github/abrir-demo.svg)](https://summa-gestion.glassylamb256.chatgpt.site/)
+[![Abrir demo de Summa](.github/abrir-demo.svg)](https://andresdemattei.github.io/summa-gestion/)
 
-[Ver en el navegador](https://summa-gestion.glassylamb256.chatgpt.site/) · Sin instalación ni inicio de sesión.
+[Ver en el navegador](https://andresdemattei.github.io/summa-gestion/) · Sin instalación ni inicio de sesión.
 
 Propuesta independiente de demostración para Junín, Buenos Aires. No es el sitio oficial. No procesa transacciones.
 
@@ -10,7 +10,7 @@ Propuesta independiente de demostración para Junín, Buenos Aires. No es el sit
 
 Abrí el enlace de arriba. También podés abrir index.html en el navegador. Para alojar la demo estática copiá solo index.html, style.css, app.js y assets. Nunca sirvas la raíz de una instalación que contenga una base de datos.
 
-Los cambios se guardan en el navegador. Usá solo datos ficticios. Podés restablecerlos desde Configuración. Probá buscar un socio con Ctrl K, registrar su ingreso, renovar su cuota, consultar el historial de asistencias o crear y editar un plan. Los cobros son anotaciones, sin pasarela de pago. Quitar un socio borra su ficha activa (incluido el teléfono) y conserva su nombre y número para identificar sus ingresos y cobros históricos. Los planes se cuentan por socios asignados, con un recuento aparte de cuotas al día.
+Los cambios se guardan en el navegador. Usá solo datos ficticios. Podés restablecerlos desde Configuración. Probá buscar un socio con Ctrl K, registrar su ingreso, renovar su cuota, consultar el historial de asistencias o crear y editar un plan. Los cobros son anotaciones, sin pasarela de pago. Quitar un socio borra su ficha activa (incluido el teléfono) y conserva su nombre y número para identificar sus ingresos y cobros históricos. Los planes se cuentan por socios asignados, con un recuento aparte de cuotas al día. Si quitás un plan con socios asignados, elegí otro para reasignarlos: no se cambian sus pagos ni vencimientos.
 
 ## Panel privado en tu computadora
 

@@ -610,7 +610,7 @@ function start(remote) {
           const assigned = planMembers(i);
           return [escapeHTML(name), money(db.fees[i]), countLabel(assigned.length),
             assigned.filter(active).length,
-            `<span class="plan-actions">${action("planMembers", "Ver socios", i, "link")}${viewer ? "" : action("planEdit", "Editar plan", i, "link")}</span>`];
+            `<span class="plan-actions">${action("planMembers", "Ver socios", i, "link")}${viewer ? "" : action("planEdit", "Editar plan", i, "link") + action("planRemove", "Quitar plan", i, "link")}</span>`];
         })) + "</section>";
   }
   function editPlan(index) {
@@ -633,6 +633,36 @@ function start(remote) {
         else { db.planNames.push(name); db.fees.push(amount); }
         done(editing ? "Plan actualizado" : "Plan creado");
       });
+  }
+  function removePlan(index) {
+    if (viewer || !Number.isInteger(index) || !db.planNames[index]) return;
+    if (db.planNames.length < 2) {
+      modal("No podés quitar el único plan", "<p>Creá otro plan antes de quitar este.</p>");
+      return;
+    }
+    const assigned = planMembers(index), name = planName(index);
+    const destinations = db.planNames.map((label, i) => i === index ? "" :
+      `<option value="${i}">${escapeHTML(label)}</option>`).join("");
+    modal("Quitar plan", `<form>
+      <p>Vas a quitar <strong>${escapeHTML(name)}</strong>.</p>
+      ${assigned.length ? `<p>Este plan tiene ${countLabel(assigned.length)}. Elegí otro plan para reasignarlos.</p>
+        <label>Plan de destino<select name="destination" required><option value="">Elegí un plan</option>${destinations}</select></label>` :
+        "<p>No tiene socios asignados.</p>"}
+      <p class="fine">Los pagos, vencimientos y asistencias ya registrados se conservan.</p>
+      <p class="danger" role="alert"></p><button class="btn">Confirmar y quitar plan</button></form>`, (v) => {
+      const destination = v.destination === "" || v.destination == null ? null : Number(v.destination);
+      if (assigned.length && (!Number.isInteger(destination) || destination === index || !db.planNames[destination])) {
+        $("dialog .danger").textContent = "Elegí un plan de destino válido.";
+        return;
+      }
+      for (const m of members()) {
+        const oldIndex = m.plan === index ? destination : m.plan;
+        m.plan = oldIndex > index ? oldIndex - 1 : oldIndex;
+      }
+      db.planNames.splice(index, 1);
+      db.fees.splice(index, 1);
+      done(assigned.length ? "Plan quitado · socios reasignados" : "Plan quitado");
+    });
   }
   function settings() {
     $("main").innerHTML =
@@ -714,7 +744,7 @@ function start(remote) {
       );
       if (viewer)
         all(
-          'main [data-action="new"],main [data-action="check"],main [data-action="cash"],main [data-action="planNew"],main [data-action="planEdit"],main [data-action="undo"]',
+          'main [data-action="new"],main [data-action="check"],main [data-action="cash"],main [data-action="planNew"],main [data-action="planEdit"],main [data-action="planRemove"],main [data-action="undo"]',
         ).forEach((e) => (e.hidden = true));
     }
   }
@@ -747,6 +777,7 @@ function start(remote) {
     planMembers: (plan) => go(1, "", { plan }),
     planNew: () => editPlan(),
     planEdit: editPlan,
+    planRemove: removePlan,
     new: () => edit(0),
     edit,
     profile,
@@ -794,6 +825,7 @@ function start(remote) {
           "removeMember",
           "planNew",
           "planEdit",
+          "planRemove",
           "new",
           "edit",
           "enter",
