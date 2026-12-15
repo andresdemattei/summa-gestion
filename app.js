@@ -45,7 +45,7 @@ function start(remote) {
       "Resumen",
       "Socios",
       "Asistencias",
-      "Clases",
+      "Planes",
       "Cobros",
       "Configuración",
     ],
@@ -56,7 +56,7 @@ function start(remote) {
       '<svg aria-hidden="true" class="lucide lucide-calendar-days"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="M8 2v3" />   <path d="M16 2v3" />   <rect x="3" y="3" width="18" height="18" rx="2" />   <path d="M3 9h18" />   <path d="M8 13h.01" />   <path d="M12 13h.01" />   <path d="M16 13h.01" />   <path d="M8 17h.01" />   <path d="M12 17h.01" />   <path d="M16 17h.01" /> </svg>',
       '<svg aria-hidden="true" class="lucide lucide-banknote"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <rect width="20" height="12" x="2" y="6" rx="2" />   <circle cx="12" cy="12" r="2" />   <path d="M6 12h.01M18 12h.01" /> </svg>',
     ];
-  const plans = ["Musculación", "Clases", "Pase libre"],
+  const defaults = ["Musculación", "Clases", "Pase libre"],
     key = "summa-demo-v1";
   function sample() {
     const names = [
@@ -100,7 +100,6 @@ function start(remote) {
       plan: i % 3,
       end: date(i < 4 ? i - 5 : i - 4),
       phone: "",
-      archived: false,
     }));
     let visits = [];
     [15, 22, 13, 19, 26, 17, 12].forEach((count, day) => {
@@ -108,6 +107,7 @@ function start(remote) {
         visits.unshift({
           id: 105 + i,
           day: date(day - 6),
+          plan: defaults[(i + 4) % 3],
           time:
             String(7 + Math.floor(i / 3)).padStart(2, "0") +
             ":" +
@@ -140,11 +140,27 @@ function start(remote) {
         end: m.end,
       }))
       .reverse();
-    return { members, fees, visits, classes, payments };
+    return { members, fees, visits, classes, payments, planNames: [...defaults], removedMembers: [] };
   }
-  let db = remote
+  function migrate(state) {
+    state.planNames ||= [...defaults];
+    state.removedMembers ||= [];
+    for (const m of state.members.filter((m) => m.archived)) {
+      if (!state.removedMembers.some((r) => r.id === m.id))
+        state.removedMembers.push({ id: m.id, name: m.name });
+    }
+    state.members = state.members.filter((m) => !m.archived);
+    const removedIds = new Set(state.removedMembers.map((m) => m.id));
+    for (const c of state.classes) {
+      if (c.day >= today()) c.ids = c.ids.filter((id) => !removedIds.has(id));
+    }
+    return state;
+  }
+  let db = migrate(remote
     ? JSON.parse(remote.datos)
-    : JSON.parse(localStorage.getItem(key) || "null") || sample();
+    : JSON.parse(localStorage.getItem(key) || "null") || sample());
+  const planName = (index) => db.planNames[index] ?? "Sin plan";
+  const planLabel = (index) => escapeHTML(planName(index));
   const viewer = remote?.account === "consulta";
   function save(after) {
     if (!remote) {
@@ -189,23 +205,24 @@ function start(remote) {
     period = 7,
     tab = "",
     selected = today(),
+    attendanceMode = "day",
+    attendanceQuery = "",
+    attendancePage = 0,
+    directoryPlan = null,
     timer;
   const get = (id) => db.members.find((x) => x.id === Number(id)),
-    members = () => db.members.filter((m) => !m.archived),
-    active = (m) => !m.archived && m.end >= today(),
+    former = (id) => db.removedMembers.find((m) => m.id === Number(id)),
+    historical = (id) => get(id) || former(id) || { id, name: "Socio no disponible" },
+    members = () => db.members,
+    active = (m) => !!m && m.end >= today(),
     paidThisMonth = () =>
       db.payments.filter((p) => p.day.startsWith(today().slice(0, 7))),
     sum = (ps) => ps.reduce((n, p) => n + p.amount, 0);
-  const status = (m) =>
-    m.archived
-      ? "Archivado"
-      : !active(m)
-        ? "Vencido"
-        : m.end <= date(5)
-          ? "Por vencer"
-          : "Al día";
+  const status = (m) => !active(m) ? "Vencido" : m.end <= date(5) ? "Por vencer" : "Al día";
   const tag = (m) =>
-    `<span class="tag ${m.archived ? "off" : !active(m) ? "late" : m.end <= date(5) ? "soon" : ""}">${status(m)}</span>`;
+    `<span class="tag ${!active(m) ? "late" : m.end <= date(5) ? "soon" : ""}">${status(m)}</span>`;
+  const historicalPerson = (id) => get(id) ? person(get(id)) :
+    `<span>${escapeHTML(historical(id).name)} <small class="fine">#${id} · Baja</small></span>`;
   const person = (m, action = "profile") =>
     `<button class="person row" data-action="${action}" data-id="${m.id}"><span class="initials">${escapeHTML(
       m.name
@@ -265,25 +282,11 @@ function start(remote) {
       ["Socio", "Plan", "Vencimiento", "Estado", ""],
       list.map((m) => [
         person(m),
-        plans[m.plan],
+        planLabel(m.plan),
         short(m.end),
         tag(m),
         action("profile", "Ver ficha", m.id, "link"),
       ]),
-    );
-  }
-  const classes = (d) =>
-    db.classes
-      .filter((c) => c.day === d)
-      .sort((a, b) => a.time.localeCompare(b.time));
-  function sessions(day) {
-    return (
-      classes(day)
-        .map(
-          (c) =>
-            `<button data-action="roster" data-id="${c.id}" class="session"><time>${c.time}</time><span class="fill"><strong>${escapeHTML(c.name)}</strong><span class="fine">${escapeHTML(c.coach)}</span></span><span class="occupy">${c.ids.length} / ${c.cap}<span class="progress"><i style="width:${(100 * c.ids.length) / c.cap}%"></i></span></span><svg aria-hidden="true" class="lucide lucide-chevron-right"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="m9 18 6-6-6-6" /> </svg></button>`,
-        )
-        .join("") || empty("Sin clases programadas para esta fecha.")
     );
   }
   function chart() {
@@ -292,7 +295,7 @@ function start(remote) {
     return days
       .map(
         (d, i) =>
-          `<div class="bar"><strong>${counts[i]}</strong><div style="height:${Math.max(1, (counts[i] * 145) / Math.max(1, ...counts))}px"></div><span>${period === 7 ? pretty(d).slice(0, 3) : d.slice(-2)}</span></div>`,
+          `<button type="button" class="bar" data-visit-day="${d}" aria-label="${pretty(d)}: ${counts[i]} ingresos. Ver detalle"><strong>${counts[i]}</strong><span class="bar-fill" style="height:${Math.max(1, (counts[i] * 145) / Math.max(1, ...counts))}px"></span><span>${period === 7 ? pretty(d).slice(0, 3) : d.slice(-2)}</span></button>`,
       )
       .join("");
   }
@@ -349,8 +352,8 @@ function start(remote) {
           ),
       ) +
       `<div class="metrics">${metrics.map(([ico, title, n, sub, a]) => action(a, `<span class="row"><span class="ico">${ico}</span>${title}</span><b>${n}</b><span class="fine">${sub}</span>`, "", "metric")).join("")}</div>
- <div class="two"><section class="panel"><div class="row between"><h2>Asistencias</h2><select aria-label="Período" class="tiny"><option value="7">Últimos 7 días</option><option value="14">Últimos 14 días</option></select></div><div class="chart">${chart()}</div></section>
- <section class="panel"><div class="row between"><h2>Clases de hoy</h2>${action("classes", "Ver agenda", "", "link")}</div>${sessions(today())}</section></div>
+ <div class="two"><section class="panel"><div class="row between"><h2>Asistencias</h2><div class="row visit-overview">${action("history", "Ver historial", "", "link")}<select aria-label="Período" class="tiny"><option value="7">Últimos 7 días</option><option value="14">Últimos 14 días</option></select></div></div><div class="chart">${chart()}</div></section>
+ <section class="panel"><div class="row between"><h2>Planes</h2>${action("plans", "Ver planes", "", "link")}</div>${planSummary()}</section></div>
  <section class="panel"><div class="row between"><h2>Próximos vencimientos</h2>${action("soon", "Ver todos", "", "link")}</div>${people(soon.slice(0, 5))}</section>`;
     $("select").value = period;
     $("select").onchange = (e) => {
@@ -362,7 +365,7 @@ function start(remote) {
     $("main").innerHTML =
       head(
         "Socios",
-        members().length + " socios sin archivar",
+        members().length + (members().length === 1 ? " socio en el padrón" : " socios en el padrón"),
         action(
           "export",
           '<svg aria-hidden="true" class="lucide lucide-download"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="M12 15V3" />   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />   <path d="m7 10 5 5 5-5" /> </svg> CSV',
@@ -374,32 +377,30 @@ function start(remote) {
             '<svg aria-hidden="true" class="lucide lucide-plus"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="M5 12h14" />   <path d="M12 5v14" /> </svg> Nuevo socio',
           ),
       ) +
-      `<section class="panel"><div class="filter"><input type="search" placeholder="Buscar por nombre, número o teléfono" aria-label="Buscar socio"><select aria-label="Estado"><option value="">Todos los socios</option><option>Activos</option><option>Por vencer</option><option>Vencido</option><option>Archivado</option></select></div><div id="people"></div></section>`;
-    const filter = $("main select");
+      `<section class="panel"><div class="filter"><input type="search" placeholder="Buscar por nombre, número o teléfono" aria-label="Buscar socio"><select aria-label="Estado"><option value="">Todos los socios</option><option>Activos</option><option>Por vencer</option><option>Vencido</option></select><select aria-label="Filtrar por plan"><option value="">Todos los planes</option>${options(db.planNames)}</select></div><div id="people"></div></section>`;
+    const filter = $('main select[aria-label="Estado"]'),
+      byPlan = $('main select[aria-label="Filtrar por plan"]');
     filter.value = tab;
+    byPlan.value = typeof directoryPlan === "number" ? String(directoryPlan) : "";
     function show() {
       tab = filter.value;
-      $("#people").innerHTML = people(
-        db.members.filter(
-          (m) =>
-            (tab === "Activos"
-              ? active(m)
-              : tab
-                ? status(m) === tab
-                : !m.archived) && findText(m, $("main input").value),
-        ),
-      );
+      directoryPlan = byPlan.value === "" ? null : Number(byPlan.value);
+      $("#people").innerHTML = people(members().filter((m) =>
+        (tab === "Activos" ? active(m) : !tab || status(m) === tab) &&
+        (directoryPlan === null || m.plan === directoryPlan) &&
+        findText(m, $("main input").value)));
     }
-    $("main input").oninput = filter.onchange = show;
+    $("main input").oninput = filter.onchange = byPlan.onchange = show;
     show();
   }
   function profile(id) {
     const m = get(id),
       last = db.visits.filter((v) => v.id === id)[0],
       past = db.payments.filter((p) => p.id === id);
+    if (!m) return;
     modal(
       m.name,
-      `<div class="stack"><div class="row between">Socio #${id} ${tag(m)}</div><p>${plans[m.plan]} · Vence el ${short(m.end)}<br>${escapeHTML(m.phone || "Sin teléfono")}<br>Último ingreso: ${last ? short(last.day) + " · " + last.time : "sin registros"}</p>${m.archived ? "" : action("pay", "Registrar cobro y renovar", id) + action("enter", "Registrar ingreso", id, "btn alt")}<div class="plate">${action("edit", "Editar ficha", id, "btn alt") + action("archive", m.archived ? "Restaurar" : "Archivar", id, "btn alt")}</div><h3>Historial de pagos</h3>${table(
+      `<div class="stack"><div class="row between">Socio #${id} ${tag(m)}</div><p>${planLabel(m.plan)} · Vence el ${short(m.end)}<br>${escapeHTML(m.phone || "Sin teléfono")}<br>Último ingreso: ${last ? short(last.day) + " · " + last.time : "sin registros"}</p>${viewer ? "" : action("pay", "Registrar cobro y renovar", id) + action("enter", "Registrar ingreso", id, "btn alt") + `<div class="plate">${action("edit", "Editar ficha", id, "btn alt") + action("removeMember", "Quitar socio", id, "btn alt remove-member")}</div>`}<h3>Historial de pagos</h3>${table(
         ["Fecha", "Importe", "Medio"],
         past.map((p) => [short(p.day), money(p.amount), p.method]),
       )}</div>`,
@@ -409,18 +410,17 @@ function start(remote) {
     arr
       .map(
         (t, i) =>
-          `<option value="${i}" ${sel === i ? "selected" : ""}>${t}</option>`,
+          `<option value="${i}" ${sel === i ? "selected" : ""}>${escapeHTML(t)}</option>`,
       )
       .join("");
   function edit(id) {
     const m = get(id);
     modal(
       m ? "Editar ficha" : "Nuevo socio",
-      `<form><p class="warning" data-demo>Demo local. Usá únicamente datos ficticios.</p><label>Nombre y apellido<input name="name" maxlength="55" required pattern=".*\\S.*" value="${escapeHTML(m?.name || "")}"></label><label>Teléfono opcional<input type="tel" maxlength="22" name="phone" value="${escapeHTML(m?.phone || "")}"></label><label>Plan<select name="plan">${options(plans, m?.plan)}</select></label><label>Cuota vigente hasta<input required type="date" name="end" value="${m?.end || date(-1)}"></label>${m ? "" : '<p class="fine">Dejá la fecha de ayer para registrar el primer pago desde la ficha.</p>'}<button class="btn">Guardar socio</button></form>`,
+      `<form><p class="warning" data-demo>Demo local. Usá únicamente datos ficticios.</p><label>Nombre y apellido<input name="name" maxlength="55" required pattern=".*\\S.*" value="${escapeHTML(m?.name || "")}"></label><label>Teléfono opcional<input type="tel" maxlength="22" name="phone" value="${escapeHTML(m?.phone || "")}"></label><label>Plan<select name="plan">${options(db.planNames, m?.plan)}</select></label><label>Cuota vigente hasta<input required type="date" name="end" value="${m?.end || date(-1)}"></label>${m ? "" : '<p class="fine">Dejá la fecha de ayer para registrar el primer pago desde la ficha.</p>'}<button class="btn">Guardar socio</button></form>`,
       (v) => {
         const item = m || {
-          id: Math.max(...db.members.map((x) => x.id), 100) + 1,
-          archived: false,
+          id: Math.max(100, ...db.members.map((x) => x.id), ...db.removedMembers.map((x) => x.id)) + 1,
         };
         Object.assign(item, { ...v, name: v.name.trim(), plan: +v.plan });
         if (!m) db.members.push(item);
@@ -455,6 +455,7 @@ function start(remote) {
   }
   function enter(id) {
     const m = get(id);
+    if (!m) return;
     if (!active(m)) {
       modal(
         "Cuota sin vigencia",
@@ -471,44 +472,70 @@ function start(remote) {
       toast("Ya se registró un ingreso hoy");
       return;
     }
-    db.visits.unshift({ id, day: today(), time: time() });
+    db.visits.unshift({ id, day: today(), time: time(), plan: planName(m.plan) });
     done("Ingreso registrado · " + m.name);
   }
   function attendance() {
     $("main").innerHTML =
-      head(
-        "Asistencias",
-        "Un ingreso diario por socio",
-        action(
-          "export",
-          '<svg aria-hidden="true" class="lucide lucide-download"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="M12 15V3" />   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />   <path d="m7 10 5 5 5-5" /> </svg> CSV',
-          "visits",
-          "btn alt",
-        ) +
-          action(
-            "check",
-            '<svg aria-hidden="true" class="lucide lucide-scan-line"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="M3 7V5a2 2 0 0 1 2-2h2" />   <path d="M17 3h2a2 2 0 0 1 2 2v2" />   <path d="M21 17v2a2 2 0 0 1-2 2h-2" />   <path d="M7 21H5a2 2 0 0 1-2-2v-2" />   <path d="M7 12h10" /> </svg> Registrar ingreso',
-          ),
-      ) +
-      `<section class="panel"><div class="filter"><input type="date" aria-label="Día" value="${selected}" max="${today()}"><input type="search" aria-label="Buscar socio" placeholder="Buscar socio"></div><div id="log"></div></section>`;
+      head("Asistencias", "Consultá los ingresos por fecha o buscá en todo el historial.",
+        action("export", "Exportar CSV", "visits", "btn alt") +
+        (viewer ? "" : action("check", "Registrar ingreso"))) +
+      `<section class="panel">
+        <div class="filter">
+          <label>Vista<select id="visit-mode"><option value="day">Por día</option><option value="7">Últimos 7 días</option><option value="all">Todo el historial</option></select></label>
+          <div id="visit-nav" class="date-nav" aria-label="Navegación por fecha">
+            <button id="visit-prev" class="btn alt" type="button">Anterior</button>
+            <label><span class="sr-only">Día</span><input type="date" id="visit-date" aria-label="Día" value="${selected}" max="${today()}" min="1900-01-01"></label>
+            <button id="visit-next" class="btn alt" type="button">Siguiente</button>
+            <button id="visit-today" class="btn alt" type="button">Hoy</button>
+          </div>
+          <label>Buscar socio<input type="search" id="visit-search" placeholder="Nombre o número" value="${escapeHTML(attendanceQuery)}"></label>
+        </div>
+        <h2 id="visit-total" class="section-title" aria-live="polite"></h2>
+        <div id="log"></div><div id="visit-pagination" class="date-nav pages-nav" hidden>
+          <button type="button" id="visit-older" class="btn alt">Página anterior</button>
+          <span class="fine" id="visit-page"></span>
+          <button type="button" id="visit-newer" class="btn alt">Página siguiente</button>
+        </div>
+      </section>`;
+    const picker = $("#visit-date"), query = $("#visit-search"), mode = $("#visit-mode");
+    const setDate = (d) => {
+      selected = d > today() ? today() : d < "1900-01-01" ? "1900-01-01" : d;
+      picker.value = selected;
+      attendancePage = 0;
+      show();
+    };
+    mode.value = attendanceMode;
     function show() {
-      selected = $("main input").value || today();
-      let list = db.visits.filter(
-        (v) =>
-          v.day === selected &&
-          findText(get(v.id), $("main input[type=search]").value),
-      );
-      $("#log").innerHTML = table(
-        ["Hora", "Socio", "Plan actual", ""],
-        list.map((v) => [
-          v.time,
-          person(get(v.id)),
-          plans[get(v.id).plan],
-          action("undo", "Anular", db.visits.indexOf(v), "link"),
-        ]),
-      );
+      attendanceMode = mode.value;
+      attendanceQuery = query.value;
+      $("#visit-nav").hidden = attendanceMode !== "day";
+      $("#visit-prev").disabled = selected <= "1900-01-01";
+      $("#visit-next").disabled = selected >= today();
+      const list = db.visits.filter((v) =>
+        (attendanceMode === "all" || (attendanceMode === "day" ? v.day === selected : v.day >= date(-6) && v.day <= today())) &&
+        findText(historical(v.id), attendanceQuery)).sort((a,b) => (b.day + b.time).localeCompare(a.day + a.time));
+      const perPage = 20, pages = Math.max(1, Math.ceil(list.length / perPage));
+      attendancePage = Math.min(attendancePage, pages - 1);
+      const scope = attendanceMode === "day" ? pretty(selected) : attendanceMode === "7" ? "Últimos 7 días" : "Todo el historial";
+      $("#visit-total").textContent = scope + " · " + list.length + (list.length === 1 ? " ingreso" : " ingresos");
+      $("#log").innerHTML = table(["Fecha", "Hora", "Socio", "Plan registrado", ...(viewer ? [] : [""])],
+        list.slice(attendancePage * perPage, (attendancePage + 1) * perPage).map((v) => [
+          short(v.day), v.time, historicalPerson(v.id), escapeHTML(v.plan || "—"),
+          ...(viewer ? [] : [action("undo", "Anular", db.visits.indexOf(v), "link")]),
+        ]));
+      $("#visit-pagination").hidden = pages <= 1;
+      $("#visit-page").textContent = (attendancePage + 1) + " / " + pages;
+      $("#visit-older").disabled = attendancePage === 0;
+      $("#visit-newer").disabled = attendancePage + 1 >= pages;
     }
-    all("main input").forEach((i) => (i.oninput = show));
+    picker.onchange = () => setDate(picker.value && picker.validity.valid ? picker.value : selected);
+    query.oninput = mode.onchange = () => { attendancePage = 0; show(); };
+    $("#visit-prev").onclick = () => setDate(add(selected, -1));
+    $("#visit-next").onclick = () => setDate(add(selected, 1));
+    $("#visit-today").onclick = () => setDate(today());
+    $("#visit-older").onclick = () => { attendancePage--; show(); };
+    $("#visit-newer").onclick = () => { attendancePage++; show(); };
     show();
   }
   function payments() {
@@ -533,7 +560,7 @@ function start(remote) {
       let list = db.payments.filter(
         (p) =>
           p.day.startsWith(selected.slice(0, 7)) &&
-          findText(get(p.id), $("main input[type=search]").value),
+          findText(historical(p.id), $("main input[type=search]").value),
       );
       $("#log").innerHTML =
         `<h2 class="section-title">${money(sum(list))} · ${list.length} cobros</h2>` +
@@ -541,7 +568,7 @@ function start(remote) {
           ["Fecha", "Socio", "Medio", "Importe", "Vigente hasta"],
           list.map((p) => [
             short(p.day),
-            person(get(p.id)),
+            historicalPerson(p.id),
             p.method,
             money(p.amount),
             short(p.end),
@@ -552,11 +579,12 @@ function start(remote) {
     show();
   }
   function pay(id) {
-    const m = get(id),
-      end = active(m) ? add(m.end, 30) : date(29);
+    const m = get(id);
+    if (!m) return;
+    const end = active(m) ? add(m.end, 30) : date(29);
     modal(
       "Registrar cobro",
-      `<form><strong>${escapeHTML(m.name)} · ${plans[m.plan]}</strong><label>Importe en pesos<input type="number" name="amount" min="1" max="99999999" required value="${db.fees[m.plan]}"></label><label>Medio de pago<select name="method"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></label><label>Nuevo vencimiento<input type="date" min="${active(m) ? add(m.end, 1) : today()}" name="end" value="${end}" required></label><p class="fine">Se suman 30 días por defecto. El registro no mueve dinero.</p><button class="btn">Confirmar cobro</button></form>`,
+      `<form><strong>${escapeHTML(m.name)} · ${planLabel(m.plan)}</strong><label>Importe en pesos<input type="number" name="amount" min="1" max="99999999" required value="${db.fees[m.plan]}"></label><label>Medio de pago<select name="method"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></label><label>Nuevo vencimiento<input type="date" min="${active(m) ? add(m.end, 1) : today()}" name="end" value="${end}" required></label><p class="fine">Se suman 30 días por defecto. El registro no mueve dinero.</p><button class="btn">Confirmar cobro</button></form>`,
       (v) => {
         m.end = v.end;
         db.payments.unshift({ ...v, id, amount: +v.amount, day: today() });
@@ -564,89 +592,63 @@ function start(remote) {
       },
     );
   }
-  function agenda() {
+  const planMembers = (index) => members().filter((m) => m.plan === index);
+  const countLabel = (n) => n + (n === 1 ? " socio" : " socios");
+  function planSummary() {
+    const plans = db.planNames.map((name, i) => ({ name, i, n: planMembers(i).length }));
+    const list = plans.sort((a,b) => b.n - a.n || a.i - b.i).slice(0, 5);
+    return list.map(({name, i, n}) => action("planMembers",
+      `<span class="fill"><strong>${escapeHTML(name)}</strong><span class="fine">${money(db.fees[i])} por mes</span></span><span class="occupy">${countLabel(n)}</span>`,
+      i, "session plan-summary")).join("") || empty("Todavía no hay planes.");
+  }
+  function planDirectory() {
     $("main").innerHTML =
-      head(
-        "Clases",
-        "Salón de clases · Reservas por fecha",
-        action(
-          "schedule",
-          '<svg aria-hidden="true" class="lucide lucide-plus"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="M5 12h14" />   <path d="M12 5v14" /> </svg> Nueva clase',
-        ),
-      ) +
-      `<section class="panel"><div class="filter">${action("prev", '<svg aria-hidden="true" class="lucide lucide-chevron-left"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="m15 18-6-6 6-6" /> </svg> Anterior', "", "btn alt")}<input type="date" aria-label="Fecha de clases" value="${selected}">${action("next", 'Siguiente <svg aria-hidden="true" class="lucide lucide-chevron-right"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="m9 18 6-6-6-6" /> </svg>', "", "btn alt") + action("classes", "Hoy", "", "btn alt")}</div><h2 class="section-title">${pretty(selected)}</h2>${sessions(selected)}</section>`;
-    $("main input").onchange = (e) => {
-      if (e.target.value) {
-        selected = e.target.value;
-        agenda();
-      }
-    };
+      head("Planes", "Creá y editá membresías. El total incluye socios con cuota al día y vencida; las bajas no cuentan.",
+        viewer ? "" : action("planNew", "Nuevo plan")) +
+      '<section class="panel">' + table(["Plan", "Cuota mensual", "Socios asignados", "Al día", "Acciones"],
+        db.planNames.map((name,i) => {
+          const assigned = planMembers(i);
+          return [escapeHTML(name), money(db.fees[i]), countLabel(assigned.length),
+            assigned.filter(active).length,
+            `<span class="plan-actions">${action("planMembers", "Ver socios", i, "link")}${viewer ? "" : action("planEdit", "Editar plan", i, "link")}</span>`];
+        })) + "</section>";
   }
-  function schedule() {
-    modal(
-      "Nueva clase",
-      `<form><label>Actividad<input name="name" maxlength="40" required pattern=".*\\S.*"></label><label>Responsable<input name="coach" maxlength="40" pattern=".*\\S.*" required></label><label>Fecha<input type="date" name="day" min="${today()}" required value="${selected < today() ? today() : selected}"></label><div class="row"><label>Hora<input type="time" name="time" value="18:00" required></label><label>Cupos<input name="cap" type="number" min="1" max="200" value="15" required></label></div><p class="danger"></p><button class="btn">Guardar clase</button></form>`,
-      (v) => {
-        if (classes(v.day).some((c) => c.time === v.time)) {
-          $("dialog .danger").textContent = "Ya hay una clase en ese horario.";
-          return;
-        }
-        db.classes.push({ ...v, id: Date.now(), ids: [], cap: +v.cap });
-        selected = v.day;
-        done("Clase guardada");
-      },
-    );
-  }
-  function roster(id) {
-    const c = db.classes.find((c) => c.id === id);
-    const eligible = members().filter(
-      (m) => m.end >= c.day && !c.ids.includes(m.id),
-    );
-    modal(
-      c.name,
-      `<div class="stack"><p>${short(c.day)} · ${c.time} · ${escapeHTML(c.coach)}</p><h3>${c.ids.length} de ${c.cap} lugares reservados</h3>${c.day < today() ? "" : c.cap <= c.ids.length ? '<p class="warning">Clase completa</p>' : eligible.length ? `<form><label>Socios con cuota vigente para la fecha<select name="member">${eligible.map((m) => `<option value="${m.id}">${escapeHTML(m.name)} · #${m.id}</option>`).join("")}</select></label><button class="btn">Reservar lugar</button></form>` : "<p>Sin socios disponibles con cuota vigente.</p>"}<div class="results">${c.ids.map((i) => `<div class="session"><div class="fill">${escapeHTML(get(i).name)}</div>${c.day < today() ? "" : `<button class="link" data-cancel="${i}">Quitar</button>`}</div>`).join("")}</div>${action("removeClass", "Eliminar clase", id, "danger")}</div>`,
-    );
-    if ($("dialog form"))
-      $("dialog form").onsubmit = (e) => {
-        e.preventDefault();
-        const mid = +$("dialog select").value;
-        if (!c.ids.includes(mid) && c.ids.length < c.cap) c.ids.push(mid);
-        save(() => {
-          render();
-          roster(id);
-        });
-      };
-    all("[data-cancel]").forEach(
-      (b) =>
-        (b.onclick = () => {
-          c.ids = c.ids.filter((i) => i !== +b.dataset.cancel);
-          save(() => {
-            render();
-            roster(id);
-          });
-        }),
-    );
+  function editPlan(index) {
+    if (viewer) return;
+    const editing = Number.isInteger(index);
+    if (editing && !db.planNames[index]) return;
+    modal(editing ? "Editar plan" : "Nuevo plan",
+      `<form><label>Nombre del plan<input name="name" maxlength="45" required value="${editing ? planLabel(index) : ""}"></label>
+        <label>Cuota mensual (ARS)<input name="fee" required type="number" min="1" max="99999999" step="1" value="${editing ? db.fees[index] : ""}"></label>
+        <p class="fine">Editar la cuota no modifica los cobros ni vencimientos ya registrados.</p>
+        <p class="danger" role="alert"></p><button class="btn">Guardar plan</button></form>`, (v) => {
+        const name = v.name.trim(), amount = Number(v.fee);
+        const fold = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        const issue = !name || name.length > 45 ? "Ingresá un nombre válido."
+          : db.planNames.some((p,i) => i !== index && fold(p) === fold(name)) ? "Ya existe un plan con ese nombre."
+          : !Number.isSafeInteger(amount) || amount < 1 || amount > 99999999 ? "Ingresá una cuota válida en pesos."
+          : !editing && db.planNames.length >= 50 ? "Se alcanzó el límite de 50 planes." : "";
+        if (issue) { $("dialog .danger").textContent = issue; return; }
+        if (editing) { db.planNames[index] = name; db.fees[index] = amount; }
+        else { db.planNames.push(name); db.fees.push(amount); }
+        done(editing ? "Plan actualizado" : "Plan creado");
+      });
   }
   function settings() {
     $("main").innerHTML =
       head("Configuración", "Summa Centro de Entrenamiento") +
-      `<section class="panel settings"><img src="assets/sum00.jpg" alt="Experiencia Summa, foto del gimnasio"><div class="stack"><h2>Summa Junín</h2><p>Necochea 481 · Sala de musculación y salón de clases</p><a class="link" href="https://www.instagram.com/summa_entrenamiento/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.6" cy="6.5" r=".4"/></svg> @summa_entrenamiento</a><p class="warning" data-demo>Demo de uso individual. Los socios, las tarifas, los cobros y los horarios son ficticios. Los cambios se guardan solo en este navegador. No cargues datos personales reales.</p><h3>Tarifas sugeridas en pesos</h3><form class="fees">${plans.map((name, i) => `<label>${name}<input type="number" min="1" max="99999999" required value="${db.fees[i]}"></label>`).join("")}<button class="btn">Guardar tarifas</button></form>${action("reset", '<svg aria-hidden="true" class="lucide lucide-rotate-ccw"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />   <path d="M3 3v5h5" /> </svg> Restablecer demo', "", "btn alt")}</div></section>`;
-    $(".fees").onsubmit = (e) => {
-      e.preventDefault();
-      db.fees = all(".fees input").map((i) => +i.value);
-      done("Tarifas actualizadas");
-    };
+      `<section class="panel settings"><img src="assets/sum00.jpg" alt="Experiencia Summa, foto del gimnasio"><div class="stack"><h2>Summa Junín</h2><p>Necochea 481 · Sala de musculación y salón de clases</p><a class="link" href="https://www.instagram.com/summa_entrenamiento/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.6" cy="6.5" r=".4"/></svg> @summa_entrenamiento</a><p class="warning" data-demo>Demo de uso individual. Los socios, las tarifas, los cobros y los horarios son ficticios. Los cambios se guardan solo en este navegador. No cargues datos personales reales.</p><h3>Tarifas y membresías</h3><p class="fine">Administrá las cuotas y los planes desde su propia sección.</p>${action("plans", "Gestionar planes", "", "btn alt")}${action("reset", '<svg aria-hidden="true" class="lucide lucide-rotate-ccw"   xmlns="http://www.w3.org/2000/svg"   width="24"   height="24"   viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round" >   <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />   <path d="M3 3v5h5" /> </svg> Restablecer demo', "", "btn alt")}</div></section>`;
   }
   function download(type) {
     const rows =
       type === "members"
         ? [
             ["Socio", "Nombre", "Teléfono", "Plan", "Vence", "Estado"],
-            ...db.members.map((m) => [
+            ...members().map((m) => [
               m.id,
               m.name,
               m.phone,
-              plans[m.plan],
+              planName(m.plan),
               m.end,
               status(m),
             ]),
@@ -657,7 +659,7 @@ function start(remote) {
               ...db.payments.map((p) => [
                 p.day,
                 p.id,
-                get(p.id).name,
+                historical(p.id).name,
                 p.amount,
                 p.method,
                 p.end,
@@ -665,7 +667,7 @@ function start(remote) {
             ]
           : [
               ["Día", "Hora", "Socio", "Nombre"],
-              ...db.visits.map((v) => [v.day, v.time, v.id, get(v.id).name]),
+              ...db.visits.map((v) => [v.day, v.time, v.id, historical(v.id).name]),
             ];
     const csv = rows
       .map((r) =>
@@ -698,7 +700,7 @@ function start(remote) {
       .join("");
     $(".base button").classList.toggle("active", page === 5);
     $(".bell i").hidden = !members().some((m) => !active(m));
-    [dashboard, directory, attendance, agenda, payments, settings][page]();
+    [dashboard, directory, attendance, planDirectory, payments, settings][page]();
     $("main").insertAdjacentHTML(
       "beforeend",
       '<p class="hint fine">Datos ficticios · Cambios guardados solo en este navegador</p>',
@@ -712,14 +714,20 @@ function start(remote) {
       );
       if (viewer)
         all(
-          'main [data-action="new"],main [data-action="check"],main [data-action="cash"],main [data-action="schedule"],main [data-action="undo"],main .fees button',
+          'main [data-action="new"],main [data-action="check"],main [data-action="cash"],main [data-action="planNew"],main [data-action="planEdit"],main [data-action="undo"]',
         ).forEach((e) => (e.hidden = true));
     }
   }
-  function go(n, filter = "") {
+  function go(n, filter = "", opts = {}) {
     page = n;
     tab = filter;
-    selected = today();
+    directoryPlan = opts.plan ?? null;
+    selected = opts.day ?? today();
+    if (n === 2) {
+      attendanceMode = opts.mode ?? "day";
+      attendanceQuery = "";
+      attendancePage = 0;
+    }
     document.body.classList.remove("open");
     dialog.close();
     render();
@@ -734,46 +742,30 @@ function start(remote) {
     soon: () => go(1, "Por vencer"),
     month: () => go(4),
     visits: () => go(2),
-    classes: () => go(3),
-    prev: () => {
-      selected = add(selected, -1);
-      agenda();
-    },
-    next: () => {
-      selected = add(selected, 1);
-      agenda();
-    },
+    history: () => go(2, "", { mode: "all" }),
+    plans: () => go(3),
+    planMembers: (plan) => go(1, "", { plan }),
+    planNew: () => editPlan(),
+    planEdit: editPlan,
     new: () => edit(0),
     edit,
     profile,
     enter,
     pay,
-    schedule,
-    roster,
-    archive: (id) => {
+    removeMember: (id) => {
       const m = get(id);
-      if (
-        m.archived ||
-        confirm("¿Archivar al socio y quitar sus reservas desde hoy?")
-      ) {
-        m.archived = !m.archived;
-        if (m.archived)
-          db.classes
-            .filter((c) => c.day >= today())
-            .forEach((c) => (c.ids = c.ids.filter((i) => i !== id)));
-        done(m.archived ? "Socio archivado" : "Socio restaurado");
-      }
+      if (!m || viewer || !confirm("¿Quitar a " + m.name + "? Se conservarán sus asistencias y cobros.")) return;
+      db.removedMembers.push({ id, name: m.name });
+      db.members = db.members.filter((x) => x.id !== id);
+      db.classes.filter((c) => c.day >= today()).forEach((c) => {
+        c.ids = c.ids.filter((i) => i !== id);
+      });
+      done("Socio quitado · historial conservado");
     },
     undo: (id) => {
       if (confirm("¿Anular este ingreso?")) {
         db.visits.splice(id, 1);
         done("Ingreso anulado");
-      }
-    },
-    removeClass: (id) => {
-      if (confirm("¿Eliminar la clase y sus reservas?")) {
-        db.classes = db.classes.filter((c) => c.id !== id);
-        done("Clase eliminada");
       }
     },
     reset: () => {
@@ -799,14 +791,14 @@ function start(remote) {
       (b.dataset.cancel ||
         [
           "pay",
-          "archive",
+          "removeMember",
+          "planNew",
+          "planEdit",
           "new",
           "edit",
           "enter",
           "check",
           "cash",
-          "removeClass",
-          "schedule",
           "undo",
           "reset",
         ].includes(b.dataset.action))
@@ -814,9 +806,10 @@ function start(remote) {
       alert("Acceso de solo lectura");
       return;
     }
+    if (b.dataset.visitDay) return go(2, "", { day: b.dataset.visitDay });
     if (b.dataset.go !== undefined) go(+b.dataset.go);
     if (b.dataset.action === "export") download(b.dataset.id);
-    else if (b.dataset.action) actions[b.dataset.action](+b.dataset.id);
+    else if (b.dataset.action && Object.hasOwn(actions, b.dataset.action)) actions[b.dataset.action](+b.dataset.id);
   });
   $(".mobile").onclick = () => document.body.classList.add("open");
   $(".shade").onclick = $(".hideMenu").onclick = () =>
@@ -832,7 +825,7 @@ function start(remote) {
   if (!remote)
     window.addEventListener("storage", (e) => {
       if (e.key === key && e.newValue) {
-        db = JSON.parse(e.newValue);
+        db = migrate(JSON.parse(e.newValue));
         dialog.close();
         render();
         toast("Datos actualizados en otra pestaña");

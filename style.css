@@ -564,15 +564,15 @@ time {
   gap: 7px;
   font-size: 0.82rem;
 }
-.bar div {
+.bar .bar-fill {
   width: min(65%, 38px);
   background: #f9cbd0;
   border-radius: 5px 5px 0 0;
 }
-.bar:last-child div {
+.bar:last-child .bar-fill {
   background: var(--red);
 }
-.bar span {
+.bar > span:not(.bar-fill) {
   height: 25px;
   color: var(--muted);
 }
@@ -1024,4 +1024,27 @@ dialog button.person {
   .bar {
     min-width: 0;
   }
+}
+
+
+.bar { cursor: pointer; border-radius: 6px; }
+.bar:focus-visible, .plan-summary:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+.bar .bar-fill { display: block; flex-shrink: 0; }
+.visit-overview, .date-nav, .plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.date-nav input { width: auto; min-width: 0; }
+.filter:has(#visit-mode) { display: flex; flex-wrap: wrap; align-items: end; }
+.filter:has(#visit-mode) .date-nav { align-self: end; }
+.filter:has(#visit-mode) label { margin: 0; }
+.pages-nav { margin-top: 16px; }
+.plan-summary { grid-template-columns: minmax(0, 1fr) auto; text-align: left; }
+.plan-summary strong { overflow-wrap: anywhere; }
+.plan-actions { gap: 13px; }
+.remove-member { color: #a71726; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 620px) {
+  .date-nav { width: 100%; }
+  .visit-overview { justify-content: flex-end; }
+  .filter:has(#visit-mode) .btn { padding: 8px; }
+  .filter:has(#visit-mode) input { width: auto; }
+  .plan-summary .fine { display: block; }
 }
