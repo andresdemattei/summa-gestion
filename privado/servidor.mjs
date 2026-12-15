@@ -21,29 +21,35 @@ const text = (x, n = 55) =>
 const unique = (a) => new Set(a).size === a.length;
 function validate(db) {
   try {
-    const { members, visits, payments, classes, fees } = db;
+    const { members, visits, payments, classes, fees, planNames, removedMembers = [] } = db;
+    const nameKey = (s) => s.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     if (
-      ![members, visits, payments, classes, fees].every(Array.isArray) ||
-      fees.length !== 3 ||
-      !fees.every(amount)
+      ![members, visits, payments, classes, fees, removedMembers].every(Array.isArray) ||
+      !fees.every(amount) ||
+      (planNames === undefined ? fees.length !== 3 :
+        !Array.isArray(planNames) || planNames.length < 1 || planNames.length > 50 ||
+        planNames.length !== fees.length || !planNames.every((n) => text(n, 45)) ||
+        !unique(planNames.map(nameKey)))
     )
       return false;
-    const ids = new Set(members.map((m) => m.id));
+    const ids = new Set([...members, ...removedMembers].map((m) => m.id));
     return (
-      ids.size === members.length &&
+      ids.size === members.length + removedMembers.length &&
+      removedMembers.every((m) => Number.isSafeInteger(m.id) && m.id > 0 && text(m.name)) &&
       members.every(
         (m) =>
           Number.isSafeInteger(m.id) &&
           m.id > 0 &&
           text(m.name) &&
-          typeof m.archived === "boolean" &&
+          (m.archived === undefined || typeof m.archived === "boolean") &&
           typeof m.phone === "string" &&
           m.phone.length <= 22 &&
           date(m.end) &&
-          [0, 1, 2].includes(m.plan),
+          Number.isInteger(m.plan) && m.plan >= 0 && m.plan < fees.length,
       ) &&
       unique(visits.map((v) => v.id + "-" + v.day)) &&
-      visits.every((v) => ids.has(v.id) && date(v.day) && time(v.time)) &&
+      visits.every((v) => ids.has(v.id) && date(v.day) && time(v.time) &&
+        (v.plan === undefined || text(v.plan, 45))) &&
       payments.every(
         (p) =>
           ids.has(p.id) &&
@@ -145,7 +151,7 @@ export function start({ path, admin, viewer, port = 3100 }) {
     const now = Date.now();
     for (const [t, s] of sessions) if (s.until <= now) sessions.delete(t);
     const account = sessions.get(token)?.role;
-    const url = req.url;
+    const url = req.url.split("?", 1)[0];
     try {
       if (req.method === "GET") {
         if (url === "/") {
